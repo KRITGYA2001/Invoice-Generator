@@ -1,6 +1,6 @@
 {% extends "base/base.html" %}
 {% load ui_tags invoice_filters static %}
-{% block title %}{% if is_edit %}Edit Invoice{% else %}New Invoice{% endif %}{% endblock %}
+{% block title %}{{ page_title }}{% endblock %}
 
 {% block extra_head %}
 <script src="{% static 'js/india-data.js' %}"></script>
@@ -17,10 +17,10 @@
   <div class="invoice-form-layout">
     <div>
       <div class="card mb-16">
-        <div class="card-title mb-16">Invoice Details</div>
+        <div class="card-title mb-16">{{ doc_label }} Details</div>
         <div class="grid-3">
           <div class="form-group">
-            <label class="form-label">Invoice Number</label>
+            <label class="form-label">{{ doc_label }} Number</label>
             <input class="form-control"
                    value="{{ invoice.invoice_number|default:invoice_number_preview }}"
                    {% if is_edit %}name="invoice_number"{% endif %}
@@ -29,13 +29,13 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label required">Invoice Date</label>
+            <label class="form-label required">{{ doc_label }} Date</label>
             <input type="date" name="invoice_date" class="form-control"
                    value="{{ invoice.invoice_date|default:today|date:'Y-m-d' }}" required>
           </div>
 
           <div class="form-group">
-            <label class="form-label">Due Date</label>
+            <label class="form-label">{% if is_quotation %}Valid Until{% else %}Due Date{% endif %}</label>
             <input type="date" name="due_date" class="form-control" value="{{ invoice.due_date|date:'Y-m-d'|default:'' }}">
           </div>
         </div>
@@ -465,23 +465,6 @@
                       </div>
                     </div>
 
-                    <!-- Description: collapsed by default, expand with button -->
-                    <div x-data="{ showDesc: !!line.description }" style="margin-top:3px">
-                      <button type="button"
-                              x-show="!showDesc"
-                              @click="showDesc = true; $nextTick(() => $el.parentElement.querySelector('input').focus())"
-                              style="font-size:11px;color:var(--gray-400);background:none;border:none;cursor:pointer;padding:1px 0;line-height:1.2">
-                        + add note
-                      </button>
-                      <input x-show="showDesc"
-                             type="text"
-                             class="form-control"
-                             style="font-size:11px;color:var(--gray-600);padding:3px 6px"
-                             placeholder="Note or description…"
-                             x-model="line.description"
-                             :name="'lines[' + index + '][description]'">
-                    </div>
-
                     <input type="hidden" :name="'lines[' + index + '][product_id]'" :value="line.product_id">
                   </td>
 
@@ -664,9 +647,14 @@
 
           </div>
         </div>
+        {% if is_quotation %}
+        <button type="submit" name="action" value="draft" class="btn btn-accent w-full">Save Quotation</button>
+        <div class="text-xs text-muted text-center mt-8">A quotation does not change stock or party balance</div>
+        {% else %}
         <button type="submit" name="action" value="draft" class="btn btn-secondary w-full mb-8">Save as Draft</button>
         <button type="submit" name="action" value="issue" class="btn btn-accent w-full">Save &amp; Issue Invoice</button>
         <div class="text-xs text-muted text-center mt-8">Issuing will deduct stock and update party balance</div>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -973,7 +961,6 @@ function invoiceApp() {
         id: Date.now() + Math.floor(Math.random() * 1000),
         product_id: '',
         name: '',
-        description: '',
         hsn_code: '',
         quantity: 1,
         unit: 'Pcs',

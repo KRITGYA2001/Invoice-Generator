@@ -1,0 +1,226 @@
+{% extends "base/base.html" %}
+{% load ui_tags invoice_filters %}
+{% block title %}{{ quotation.invoice_number }}{% endblock %}
+
+{% block content %}
+<nav class="breadcrumb">
+  <a href="{% url 'quotations_ui:quotation-list' %}">Quotations</a>
+  <span class="breadcrumb-sep">/</span>
+  <span class="breadcrumb-current">{{ quotation.invoice_number }}</span>
+</nav>
+
+<div class="flex-between mb-24">
+  <div>
+    <div class="flex-center gap-12 mb-8">
+      <h1 class="page-heading font-mono">{{ quotation.invoice_number }}</h1>
+      <span class="badge badge-blue" style="font-size:13px;padding:5px 12px">Quotation</span>
+    </div>
+    <div class="flex-center gap-16 text-sm text-muted">
+      <span>Date: {{ quotation.invoice_date|date:"d M Y" }}</span>
+      {% if quotation.due_date %}<span>Valid until: {{ quotation.due_date|date:"d M Y" }}</span>{% endif %}
+      <span>Party: <strong>{{ quotation.customer_name }}</strong></span>
+      {% if quotation.is_interstate %}
+        <span class="badge badge-blue">Interstate</span>
+      {% else %}
+        <span class="badge badge-navy">Intrastate</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="flex-center gap-8">
+    <a href="{% url 'quotations_ui:quotation-edit' quotation.pk %}" class="btn btn-secondary">Edit</a>
+
+    <a href="{% url 'quotations_ui:quotation-pdf' quotation.pk %}?download=false" target="_blank" class="btn btn-secondary">View PDF</a>
+
+    <div x-data="{ loading: false }">
+      <a href="{% url 'quotations_ui:quotation-pdf' quotation.pk %}" class="btn btn-accent"
+         @click="loading=true;setTimeout(()=>loading=false, 8000)">
+        <span x-show="!loading">Download PDF</span>
+        <span x-show="loading">
+          <span class="spinner" style="width:12px;height:12px;border-color:rgba(255,255,255,0.3);border-top-color:#fff"></span>
+          Generating...
+        </span>
+      </a>
+    </div>
+
+    <button class="btn btn-danger"
+            hx-post="{% url 'quotations_ui:quotation-delete' quotation.pk %}"
+            hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+            hx-confirm="Delete quotation {{ quotation.invoice_number }}? This cannot be undone."
+            hx-target="body"
+            hx-swap="none">
+      Delete
+    </button>
+  </div>
+</div>
+
+<div class="invoice-detail-layout">
+  <div>
+    <div class="card mb-16">
+      <div class="grid-2">
+        <div>
+          <div class="section-title">Quotation To</div>
+          <div class="font-bold">{{ quotation.customer_name }}</div>
+          <div class="text-sm text-muted" style="white-space:pre-line">{{ quotation.customer_address }}</div>
+          <div class="text-sm mt-4">
+            {% if quotation.customer_gstin %}GSTIN: {{ quotation.customer_gstin }}{% endif %}
+            {% if quotation.customer_mobile %} | Tel: {{ quotation.customer_mobile }}{% endif %}
+          </div>
+        </div>
+        <div>
+          <div class="section-title">Ship To</div>
+          {% if quotation.shipping_same_as_billing %}
+            <div class="font-bold">{{ quotation.customer_name }}</div>
+            <div class="text-sm text-muted" style="white-space:pre-line">{{ quotation.customer_address }}</div>
+            <div class="text-xs text-muted" style="margin-top:4px;font-style:italic">Same as billing address</div>
+          {% else %}
+            <div class="font-bold">{{ quotation.shipping_name|default:quotation.customer_name }}</div>
+            <div class="text-sm text-muted">
+              {{ quotation.shipping_address_line1 }}{% if quotation.shipping_address_line2 %}, {{ quotation.shipping_address_line2 }}{% endif %}<br>
+              {{ quotation.shipping_city }}{% if quotation.shipping_state %}, {{ quotation.shipping_state }}{% endif %}{% if quotation.shipping_pincode %} – {{ quotation.shipping_pincode }}{% endif %}<br>
+              {% if quotation.shipping_state_code %}State Code: {{ quotation.shipping_state_code }}<br>{% endif %}
+              {{ quotation.shipping_country }}
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-16">
+      <div class="card-title mb-12">Items</div>
+      <div class="table-container">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Item</th>
+              <th>HSN/SAC</th>
+              <th>Qty</th>
+              <th>Unit</th>
+              <th>Price</th>
+              <th>Disc%</th>
+              <th>Taxable</th>
+              {% if not quotation.is_interstate %}
+                <th>CGST</th><th>SGST</th>
+              {% else %}
+                <th>IGST</th>
+              {% endif %}
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in quotation.line_items.all %}
+            <tr>
+              <td>{{ item.sr_no }}</td>
+              <td>
+                <div class="font-bold">{{ item.product_name }}</div>
+              </td>
+              <td class="font-mono text-sm">{{ item.hsn_code }}</td>
+              <td class="font-mono">{{ item.quantity|floatformat:"-3" }}</td>
+              <td>{{ item.unit }}</td>
+              <td class="font-mono">{{ item.unit_price|indian_rupee }}</td>
+              <td>{{ item.discount_percent }}%</td>
+              <td class="font-mono">{{ item.taxable_amount|indian_rupee }}</td>
+              {% if not quotation.is_interstate %}
+                <td class="font-mono text-sm">{{ item.cgst_amount|indian_rupee }}<div class="text-xs text-muted">{{ item.cgst_rate }}%</div></td>
+                <td class="font-mono text-sm">{{ item.sgst_amount|indian_rupee }}<div class="text-xs text-muted">{{ item.sgst_rate }}%</div></td>
+              {% else %}
+                <td class="font-mono text-sm">{{ item.igst_amount|indian_rupee }}<div class="text-xs text-muted">{{ item.igst_rate }}%</div></td>
+              {% endif %}
+              <td class="font-mono font-bold">{{ item.line_total|indian_rupee }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="amount-words-display">{{ quotation.amount_in_words }}</div>
+    </div>
+
+    <div class="card mb-16">
+      <div class="card-title mb-12">Tax Rate Breakup</div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>GST Rate</th>
+            <th>Taxable Amount</th>
+            {% if not quotation.is_interstate %}
+              <th>CGST</th><th>SGST</th>
+            {% else %}
+              <th>IGST</th>
+            {% endif %}
+            <th>Total Tax</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in gst_breakdown %}
+          <tr>
+            <td><span class="badge badge-blue">{{ row.gst_rate }}%</span></td>
+            <td class="font-mono">{{ row.taxable_amount|indian_rupee }}</td>
+            {% if not quotation.is_interstate %}
+              <td class="font-mono">{{ row.cgst_amount|indian_rupee }}</td>
+              <td class="font-mono">{{ row.sgst_amount|indian_rupee }}</td>
+            {% else %}
+              <td class="font-mono">{{ row.igst_amount|indian_rupee }}</td>
+            {% endif %}
+            <td class="font-mono font-bold">{{ row.total_tax|indian_rupee }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if quotation.notes or quotation.terms_and_conditions %}
+    <div class="card mb-16">
+      {% if quotation.notes %}
+        <div class="section-title">Notes</div>
+        <div class="text-sm mb-12" style="white-space:pre-line">{{ quotation.notes }}</div>
+      {% endif %}
+      {% if quotation.terms_and_conditions %}
+        <div class="section-title">Terms &amp; Conditions</div>
+        <div class="text-sm" style="white-space:pre-line">{{ quotation.terms_and_conditions }}</div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <div style="position:sticky;top:calc(var(--topbar-height) + 16px)">
+    <div class="card mb-12">
+      <div class="card-title mb-12">Quotation Totals</div>
+      <div class="total-row"><span>Subtotal</span><span class="font-mono">{{ quotation.subtotal|indian_rupee }}</span></div>
+      {% if quotation.freight_charges > 0 %}
+        <div class="total-row"><span>Freight Charges</span><span class="font-mono">{{ quotation.freight_charges|indian_rupee }}</span></div>
+      {% endif %}
+      {% if not quotation.is_interstate %}
+        <div class="total-row"><span>CGST</span><span class="font-mono">{{ quotation.total_cgst|indian_rupee }}</span></div>
+        <div class="total-row"><span>SGST</span><span class="font-mono">{{ quotation.total_sgst|indian_rupee }}</span></div>
+      {% else %}
+        <div class="total-row"><span>IGST</span><span class="font-mono">{{ quotation.total_igst|indian_rupee }}</span></div>
+      {% endif %}
+      {% if quotation.total_cess > 0 %}
+        <div class="total-row"><span>Cess</span><span class="font-mono">{{ quotation.total_cess|indian_rupee }}</span></div>
+      {% endif %}
+      {% if quotation.round_off != 0 %}
+        <div class="total-row"><span>Round Off</span><span class="font-mono">{{ quotation.round_off|indian_rupee }}</span></div>
+      {% endif %}
+      <div class="total-grand"><span>Grand Total</span><span class="font-mono">{{ quotation.grand_total|indian_rupee }}</span></div>
+    </div>
+
+    <div class="card mb-12">
+      <div class="text-xs text-muted">
+        A quotation is only a price offer. It does not change stock, party balance or sales reports.
+      </div>
+    </div>
+
+    {% if quotation.bank_account_number %}
+    <div class="card mb-12">
+      <div class="section-title">Bank Details</div>
+      <div class="text-sm">{{ quotation.bank_name }}</div>
+      <div class="font-mono text-sm">{{ quotation.bank_account_number }}</div>
+      <div class="text-sm text-muted">IFSC: {{ quotation.bank_ifsc }}</div>
+      {% if quotation.bank_upi_id %}<div class="text-sm">UPI: {{ quotation.bank_upi_id }}</div>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

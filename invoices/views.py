@@ -297,7 +297,6 @@ class InvoiceDuplicateView(GenericAPIView):
 						sr_no=index,
 						product_name=line_item.product_name,
 						hsn_code=line_item.hsn_code,
-						description=line_item.description,
 						quantity=line_item.quantity,
 						unit=line_item.unit,
 						unit_price=line_item.unit_price,

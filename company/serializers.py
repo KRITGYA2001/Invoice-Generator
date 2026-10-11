@@ -178,6 +178,8 @@ class InvoiceSettingsSerializer(serializers.ModelSerializer):
             "invoice_prefix",
             "financial_year",
             "invoice_counter",
+            "quotation_prefix",
+            "quotation_counter",
             "counter_reset_yearly",
             "default_due_days",
             "default_transport",
@@ -193,7 +195,7 @@ class InvoiceSettingsSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "company", "invoice_counter", "created_at", "updated_at")
+        read_only_fields = ("id", "company", "invoice_counter", "quotation_counter", "created_at", "updated_at")
 
     def validate_financial_year(self, value: str) -> str:
         if not re.fullmatch(r"\d{2}-\d{2}", value):

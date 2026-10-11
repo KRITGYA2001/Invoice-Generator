@@ -7,8 +7,26 @@ from django.conf import settings
 from django.db import models
 
 
+class InvoiceManager(models.Manager):
+	"""Default manager: real invoices only (quotations are excluded)."""
+
+	def get_queryset(self):
+		return super().get_queryset().filter(document_type="INVOICE")
+
+
+class QuotationManager(models.Manager):
+	"""Quotations only."""
+
+	def get_queryset(self):
+		return super().get_queryset().filter(document_type="QUOTATION")
+
+
 class Invoice(models.Model):
 	"""Invoice master record."""
+
+	class DocumentType(models.TextChoices):
+		INVOICE = "INVOICE", "Invoice"
+		QUOTATION = "QUOTATION", "Quotation"
 
 	class StatusChoices(models.TextChoices):
 		DRAFT = "DRAFT", "Draft"
@@ -19,6 +37,9 @@ class Invoice(models.Model):
 	company = models.ForeignKey("company.CompanyProfile", on_delete=models.PROTECT, related_name="invoices")
 	customer = models.ForeignKey(
 		"customers.Customer", on_delete=models.PROTECT, related_name="invoices", null=True, blank=True
+	)
+	document_type = models.CharField(
+		max_length=20, choices=DocumentType.choices, default=DocumentType.INVOICE, db_index=True
 	)
 	invoice_number = models.CharField(max_length=50, unique=True)
 	invoice_date = models.DateField(default=date.today)
@@ -99,6 +120,9 @@ class Invoice(models.Model):
 	created_at = models.DateTimeField(auto_now_add=True)
 	updated_at = models.DateTimeField(auto_now=True)
 
+	objects = InvoiceManager()
+	all_objects = models.Manager()
+
 	class Meta:
 		ordering = ["-invoice_date", "-created_at"]
 		unique_together = ("company", "invoice_number")
@@ -107,6 +131,25 @@ class Invoice(models.Model):
 
 	def __str__(self) -> str:
 		return self.invoice_number
+
+	@property
+	def is_quotation(self) -> bool:
+		return self.document_type == self.DocumentType.QUOTATION
+
+
+class Quotation(Invoice):
+	"""Quotation: stored as an invoice row, but never issued, paid or reported."""
+
+	objects = QuotationManager()
+
+	class Meta:
+		proxy = True
+		verbose_name = "Quotation"
+		verbose_name_plural = "Quotations"
+
+	def save(self, *args, **kwargs):
+		self.document_type = self.DocumentType.QUOTATION
+		super().save(*args, **kwargs)
 
 
 class InvoiceLineItem(models.Model):
@@ -120,7 +163,6 @@ class InvoiceLineItem(models.Model):
 	sr_no = models.PositiveIntegerField()
 	product_name = models.CharField(max_length=255)
 	hsn_code = models.CharField(max_length=10)
-	description = models.TextField(blank=True)
 	quantity = models.DecimalField(max_digits=12, decimal_places=3)
 	unit = models.CharField(max_length=20)
 	unit_price = models.DecimalField(max_digits=12, decimal_places=2)

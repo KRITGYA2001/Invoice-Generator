@@ -148,6 +148,29 @@ class InvoicePDFService:
             return ""
 
     @staticmethod
+    def annotate_running_totals(line_items: list) -> str:
+        """
+        Sets cum_qty_display / cum_amount on each line item: the running totals
+        printed as "Totals c/o" and "b/d" when the invoice spans several pages.
+        Returns the display string for the total quantity.
+        """
+        units = [item.unit for item in line_items if item.unit]
+        predominant_unit = max(set(units), key=units.count) if units else "Pcs."
+
+        def qty_display(qty) -> str:
+            return f"{qty:,.3f}".rstrip("0").rstrip(".") + f" {predominant_unit}"
+
+        running_qty = Decimal("0")
+        running_amount = Decimal("0")
+        for item in line_items:
+            running_qty += item.quantity
+            running_amount += item.taxable_amount
+            item.cum_qty_display = qty_display(running_qty)
+            item.cum_amount = running_amount
+
+        return qty_display(running_qty)
+
+    @staticmethod
     def build_context(invoice) -> dict:
         """
         Builds the full template context for the invoice.
@@ -164,26 +187,19 @@ class InvoicePDFService:
         line_items_qs = list(invoice.line_items.all().order_by("sr_no"))
 
         # Total quantity across all line items (for Grand Total row display)
-        total_qty = sum(item.quantity for item in line_items_qs)
-        units = [item.unit for item in line_items_qs if item.unit]
-        predominant_unit = max(set(units), key=units.count) if units else "Pcs."
-        total_qty_display = f"{total_qty:,.3f}".rstrip("0").rstrip(".") + f" {predominant_unit}"
-
-        # Blank filler rows so the table fills the A4 page
-        min_rows = 3
-        filler_count = max(0, min_rows - len(line_items_qs))
+        total_qty_display = InvoicePDFService.annotate_running_totals(line_items_qs)
 
         first_item = line_items_qs[0] if line_items_qs else None
 
         return {
             "invoice": invoice,
+            "is_quotation": getattr(invoice, "is_quotation", False),
             "company": company,
             "bank": bank,
             "settings": inv_settings,
             "gst_breakdown": gst_breakdown,
             "line_items": line_items_qs,
             "first_item": first_item,
-            "filler_rows": range(filler_count),
             "total_qty_display": total_qty_display,
             "company_logo_uri": InvoicePDFService.file_to_data_uri(company.logo),
             "company_signature_uri": InvoicePDFService.file_to_data_uri(company.signature_image),
@@ -202,6 +218,8 @@ class InvoicePDFService:
             settings_obj = context.get("settings")
             num_copies = getattr(settings_obj, "number_of_copies", 1) if settings_obj else 1
 
+        if context["is_quotation"]:
+            num_copies = 1
         num_copies = max(1, min(3, int(num_copies)))
         copy_labels = InvoicePDFService.COPY_LABELS.get(num_copies, InvoicePDFService.COPY_LABELS[1])
 
@@ -274,7 +292,9 @@ class InvoicePDFService:
                 ],
             )
             try:
-                page = browser.new_page()
+                # A4 at 96dpi, so the template's pagination script measures
+                # rows at the same width they are printed at.
+                page = browser.new_page(viewport={"width": 794, "height": 1123})
                 page.set_content(
                     html_content,
                     wait_until="networkidle",
@@ -293,6 +313,9 @@ class InvoicePDFService:
                         "left": "6mm",
                     },
                     prefer_css_page_size=False,
+                    # 210mm layout width onto the 198mm printable width;
+                    # .invoice-page.paged height in the template assumes this.
+                    scale=0.9428,
                 )
             finally:
                 browser.close()
@@ -305,7 +328,8 @@ class InvoicePDFService:
         """
         inv_no = re.sub(r"[/\\]", "_", invoice.invoice_number)
         customer = re.sub(r"[^A-Za-z0-9_]", "_", invoice.customer_name[:30]).strip("_")
-        return f"Invoice_{inv_no}_{customer}.pdf"
+        prefix = "Quotation" if getattr(invoice, "is_quotation", False) else "Invoice"
+        return f"{prefix}_{inv_no}_{customer}.pdf"
 
     @staticmethod
     def send_invoice_email(invoice, recipient_email: Optional[str] = None) -> bool:

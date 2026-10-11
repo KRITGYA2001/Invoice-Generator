@@ -1,0 +1,64 @@
+{% extends "base/base.html" %}
+{% load ui_tags %}
+{% block title %}Quotations{% endblock %}
+
+{% block content %}
+<div class="flex-between mb-24">
+  <div>
+    <h1 class="page-heading">Quotations</h1>
+    <p class="text-muted text-sm">
+      FY {{ current_filters.financial_year|default:"All" }} |
+      {{ summary.total }} quotations
+    </p>
+  </div>
+  <a href="{% url 'quotations_ui:quotation-create' %}" class="btn btn-accent btn-lg">+ New Quotation</a>
+</div>
+
+<div class="grid-4 mb-24" style="grid-template-columns:repeat(2,1fr)">
+  <div class="stat-card">
+    <div class="stat-label">Total Quotations</div>
+    <div class="stat-val">{{ summary.total }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Quoted Value</div>
+    <div class="stat-val" style="color:var(--accent)">{{ summary.total_value|indian_rupee }}</div>
+    <div class="stat-sub">Not counted in sales</div>
+  </div>
+</div>
+
+<div class="card mb-16">
+  <form method="GET" class="filter-form">
+    <div class="filter-row">
+      <div class="filter-search">
+        <input type="search" name="search"
+               value="{{ current_filters.search|default:'' }}"
+               placeholder="Quotation number or party name..."
+               class="form-control"
+               hx-get="{% url 'quotations_ui:quotation-list' %}"
+               hx-target="#quotation-table-container"
+               hx-trigger="input changed delay:400ms"
+               hx-include="closest form"
+               hx-push-url="true">
+      </div>
+
+      <select name="financial_year" class="form-control" style="width:auto" onchange="this.form.submit()">
+        <option value="">All Years</option>
+        {% for fy in financial_years %}
+          <option value="{{ fy }}" {% if current_filters.financial_year == fy %}selected{% endif %}>FY {{ fy }}</option>
+        {% endfor %}
+      </select>
+
+      <input type="date" name="date_from" class="form-control" style="width:auto" value="{{ current_filters.date_from|default:'' }}" onchange="this.form.submit()">
+      <input type="date" name="date_to" class="form-control" style="width:auto" value="{{ current_filters.date_to|default:'' }}" onchange="this.form.submit()">
+
+      {% if current_filters.search or current_filters.financial_year or current_filters.date_from or current_filters.date_to %}
+        <a href="{% url 'quotations_ui:quotation-list' %}" class="btn btn-sm btn-secondary">Clear</a>
+      {% endif %}
+    </div>
+  </form>
+</div>
+
+<div id="quotation-table-container">
+  {% include "quotations_ui/_quotation_table.html" %}
+</div>
+{% endblock %}

@@ -144,7 +144,7 @@ class InvoiceNumberGenerator:
         with transaction.atomic():
             settings = InvoiceSettings.objects.select_for_update().get(company=company)
             number = f"{settings.invoice_prefix}/{settings.financial_year}/{settings.invoice_counter:04d}"
-            if Invoice.objects.filter(company=company, invoice_number=number).exists():
+            if Invoice.all_objects.filter(company=company, invoice_number=number).exists():
                 next_available = InvoiceNumberGenerator._next_available(company, settings)
                 raise ValueError(
                     f"Invoice number {number} is already in use. "
@@ -163,9 +163,30 @@ class InvoiceNumberGenerator:
         counter = settings.invoice_counter
         while True:
             candidate = f"{settings.invoice_prefix}/{settings.financial_year}/{counter:04d}"
-            if not Invoice.objects.filter(company=company, invoice_number=candidate).exists():
+            if not Invoice.all_objects.filter(company=company, invoice_number=candidate).exists():
                 return candidate
             counter += 1
+
+
+class QuotationNumberGenerator:
+    """Generate quotation numbers from their own counter (separate from invoices)."""
+
+    @staticmethod
+    def generate(company) -> str:
+        """Generate the next free quotation number under a row lock."""
+        from invoices.models import Invoice
+
+        with transaction.atomic():
+            settings = InvoiceSettings.objects.select_for_update().get(company=company)
+            counter = settings.quotation_counter
+            while True:
+                number = f"{settings.quotation_prefix}/{settings.financial_year}/{counter:04d}"
+                if not Invoice.all_objects.filter(invoice_number=number).exists():
+                    break
+                counter += 1
+            settings.quotation_counter = counter + 1
+            settings.save(update_fields=["quotation_counter", "updated_at"])
+            return number
 
 
 class AmountToWords:
@@ -270,7 +291,6 @@ class InvoiceService:
         product = InvoiceService._resolve_product(company, item_data.get("product"))
         product_name = item_data.get("product_name") or (product.name if product else "")
         hsn_code = item_data.get("hsn_code") or (product.hsn_code if product else "")
-        description = item_data.get("description", product.description if product else "")
         quantity = item_data["quantity"]
         unit_price = item_data["unit_price"]
         discount_percent = item_data.get("discount_percent", Decimal("0"))
@@ -290,7 +310,6 @@ class InvoiceService:
             sr_no=sr_no,
             product_name=product_name,
             hsn_code=hsn_code,
-            description=description,
             quantity=quantity,
             unit=item_data["unit"],
             unit_price=unit_price,
@@ -390,17 +409,26 @@ class InvoiceService:
     @staticmethod
     def create_invoice(company, customer, invoice_data, line_items_data, user):
         """Create a draft invoice with persisted line items and totals."""
-        from invoices.models import Invoice, InvoiceLineItem
+        from invoices.models import Invoice
+
+        return InvoiceService._create_document(
+            Invoice, InvoiceNumberGenerator, company, customer, invoice_data, line_items_data, user
+        )
+
+    @staticmethod
+    def _create_document(model, number_generator, company, customer, invoice_data, line_items_data, user):
+        """Create an invoice or quotation (model) with persisted line items and totals."""
+        from invoices.models import InvoiceLineItem
 
         with transaction.atomic():
-            invoice_number = InvoiceNumberGenerator.generate(company)
+            invoice_number = number_generator.generate(company)
             settings = company.invoice_settings
-            invoice = Invoice(
+            invoice = model(
                 company=company,
                 customer=customer,
                 invoice_number=invoice_number,
                 financial_year=settings.financial_year,
-                status=Invoice.StatusChoices.DRAFT,
+                status=model.StatusChoices.DRAFT,
                 created_by=user,
                 updated_by=user,
                 terms_and_conditions=invoice_data.get("terms_and_conditions", settings.invoice_terms),
@@ -444,7 +472,7 @@ class InvoiceService:
                 invoice_items.append(line_item)
             InvoiceLineItem.objects.bulk_create(invoice_items)
             InvoiceService.recalculate_invoice(invoice)
-            return Invoice.objects.select_related("customer", "company").prefetch_related("line_items").get(pk=invoice.pk)
+            return model.objects.select_related("customer", "company").prefetch_related("line_items").get(pk=invoice.pk)
 
     @staticmethod
     def recalculate_invoice(invoice):
@@ -618,3 +646,16 @@ class InvoiceService:
             invoice_number = invoice.invoice_number
             invoice.delete()
             return invoice_number
+
+
+class QuotationService:
+    """Quotations reuse invoice calculations but never touch stock, balances or payments."""
+
+    @staticmethod
+    def create_quotation(company, customer, quotation_data, line_items_data, user):
+        """Create a quotation with persisted line items and totals."""
+        from invoices.models import Quotation
+
+        return InvoiceService._create_document(
+            Quotation, QuotationNumberGenerator, company, customer, quotation_data, line_items_data, user
+        )

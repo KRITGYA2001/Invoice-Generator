@@ -34,6 +34,7 @@ urlpatterns = [
     path("products/", include("products.urls_ui", namespace="products_ui")),
     path("customers/", include("customers.urls_ui", namespace="customers_ui")),
     path("invoices/", include("invoices.urls_ui", namespace="invoices_ui")),
+    path("quotations/", include("invoices.urls_quotation_ui", namespace="quotations_ui")),
     path("reports/", include("reports.urls_ui", namespace="reports_ui")),
 ]
 

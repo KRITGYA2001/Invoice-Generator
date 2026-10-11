@@ -468,6 +468,10 @@ class InvoiceSettingsView(View):
         counter_raw = (request.POST.get("invoice_counter") or "").strip()
         if counter_raw.isdigit() and int(counter_raw) >= 1:
             settings_obj.invoice_counter = int(counter_raw)
+        settings_obj.quotation_prefix = (request.POST.get("quotation_prefix") or settings_obj.quotation_prefix).strip()
+        quotation_counter_raw = (request.POST.get("quotation_counter") or "").strip()
+        if quotation_counter_raw.isdigit() and int(quotation_counter_raw) >= 1:
+            settings_obj.quotation_counter = int(quotation_counter_raw)
         due_days_raw = (request.POST.get("default_due_days") or "").strip()
         settings_obj.default_due_days = int(due_days_raw) if due_days_raw.isdigit() else settings_obj.default_due_days
         settings_obj.default_transport = (request.POST.get("default_transport") or "").strip()

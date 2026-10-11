@@ -1,0 +1,73 @@
+{% load ui_tags %}
+<div class="card">
+  {% if quotations %}
+  <div class="table-container">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Quotation No.</th>
+          <th>Date</th>
+          <th>Party</th>
+          <th>Supply Type</th>
+          <th>Taxable</th>
+          <th>Tax</th>
+          <th>Grand Total</th>
+          <th class="actions-col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for q in quotations %}
+        <tr>
+          <td>
+            <a href="{% url 'quotations_ui:quotation-detail' q.pk %}" class="font-mono font-bold text-link">
+              {{ q.invoice_number }}
+            </a>
+          </td>
+          <td class="text-sm">
+            {{ q.invoice_date|date:"d M Y" }}
+            {% if q.due_date %}
+              <div class="text-xs text-muted">Valid until: {{ q.due_date|date:"d M Y" }}</div>
+            {% endif %}
+          </td>
+          <td>
+            <div class="font-bold text-sm">{{ q.customer_name }}</div>
+            {% if q.customer_gstin %}
+              <div class="text-xs text-muted font-mono">{{ q.customer_gstin }}</div>
+            {% endif %}
+          </td>
+          <td>
+            {% if q.is_interstate %}
+              <span class="badge badge-blue">Interstate</span>
+            {% else %}
+              <span class="badge badge-navy">Intrastate</span>
+            {% endif %}
+          </td>
+          <td class="font-mono text-sm">{{ q.subtotal|indian_rupee }}</td>
+          <td class="font-mono text-sm">{{ q.total_tax|indian_rupee }}</td>
+          <td class="font-mono font-bold">{{ q.grand_total|indian_rupee }}</td>
+          <td class="actions-col">
+            <div class="flex-center gap-4">
+              <a href="{% url 'quotations_ui:quotation-detail' q.pk %}" class="btn btn-sm btn-secondary">View</a>
+              <a href="{% url 'quotations_ui:quotation-pdf' q.pk %}" class="btn btn-sm btn-secondary" title="Download PDF">PDF</a>
+              <a href="{% url 'quotations_ui:quotation-edit' q.pk %}" class="btn btn-sm btn-secondary">Edit</a>
+              <button class="btn btn-sm btn-danger"
+                      hx-post="{% url 'quotations_ui:quotation-delete' q.pk %}"
+                      hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+                      hx-confirm="Delete quotation {{ q.invoice_number }}? This cannot be undone."
+                      hx-target="body"
+                      hx-swap="none"
+                      title="Delete quotation">
+                Delete
+              </button>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "components/_pagination.html" with page_obj=page_obj %}
+  {% else %}
+    {% include "components/_empty_state.html" with title="No quotations found" description="Create your first quotation" %}
+  {% endif %}
+</div>

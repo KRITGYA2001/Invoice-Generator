@@ -442,11 +442,11 @@ class ProductDetailView(OnboardingCheckMixin, View):
         from invoices.models import InvoiceLineItem
 
         recent_invoices = (
-            InvoiceLineItem.objects.filter(product=product)
+            InvoiceLineItem.objects.filter(product=product, invoice__document_type="INVOICE")
             .select_related("invoice")
             .order_by("-invoice__invoice_date", "-invoice__created_at")[:5]
         )
-        invoice_usage_count = InvoiceLineItem.objects.filter(product=product).count()
+        invoice_usage_count = InvoiceLineItem.objects.filter(product=product, invoice__document_type="INVOICE").count()
 
         context = {
             "product": product,
@@ -475,7 +475,7 @@ class ProductDeleteView(View):
 
         from invoices.models import InvoiceLineItem
 
-        has_invoice_lines = InvoiceLineItem.objects.filter(product=product).exists()
+        has_invoice_lines = InvoiceLineItem.objects.filter(product=product, invoice__document_type="INVOICE").exists()
         product.is_active = False
         product.save(update_fields=["is_active", "updated_at"])
 

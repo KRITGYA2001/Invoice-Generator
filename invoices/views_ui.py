@@ -67,7 +67,6 @@ def _parse_lines_from_post(request: HttpRequest) -> list[dict]:
                     "product": product_raw or None,
                     "product_name": name,
                     "hsn_code": (request.POST.get(f"lines[{i}][hsn_code]", "") or "").strip(),
-                    "description": (request.POST.get(f"lines[{i}][description]", "") or "").strip(),
                     "quantity": _to_decimal(request.POST.get(f"lines[{i}][quantity]", 1), Decimal("1")),
                     "unit": (request.POST.get(f"lines[{i}][unit]", "Pcs") or "Pcs").strip() or "Pcs",
                     "unit_price": _to_decimal(request.POST.get(f"lines[{i}][unit_price]", 0), Decimal("0")),
@@ -88,7 +87,6 @@ def _lines_to_json(lines: list[dict]) -> str:
                 "id": line.get("id") or (idx + 1) * 1001,
                 "product_id": str(line.get("product") or line.get("product_id") or ""),
                 "name": line.get("product_name") or line.get("name") or "",
-                "description": line.get("description") or "",
                 "hsn_code": line.get("hsn_code") or "",
                 "quantity": float(_to_decimal(line.get("quantity"), Decimal("1"))),
                 "unit": line.get("unit") or "Pcs",
@@ -109,19 +107,29 @@ def _lines_to_json(lines: list[dict]) -> str:
     return json.dumps(normalized)
 
 
-def _invoice_form_context(company, *, invoice=None, is_edit=False, existing_lines_json="[]", error_message="") -> dict:
+def _preview_quotation_number(company) -> str:
+    settings = company.invoice_settings
+    return f"{settings.quotation_prefix}/{settings.financial_year}/{settings.quotation_counter:04d}"
+
+
+def _invoice_form_context(
+    company, *, invoice=None, is_edit=False, existing_lines_json="[]", error_message="", is_quotation=False
+) -> dict:
     customers = Customer.objects.filter(company=company, is_active=True).order_by("name")[:50]
     products = Product.objects.filter(company=company, is_active=True).select_related("unit").order_by("name")
+    doc_label = "Quotation" if is_quotation else "Invoice"
     return {
         "invoice": invoice,
-        "invoice_number_preview": _preview_invoice_number(company),
+        "is_quotation": is_quotation,
+        "doc_label": doc_label,
+        "invoice_number_preview": _preview_quotation_number(company) if is_quotation else _preview_invoice_number(company),
         "inv_settings": company.invoice_settings,
         "customers": customers,
         "products": products,
         "today": date.today(),
         "is_edit": is_edit,
         "existing_lines_json": existing_lines_json,
-        "page_title": "Edit Invoice" if is_edit else "New Invoice",
+        "page_title": f"Edit {doc_label}" if is_edit else f"New {doc_label}",
         "error_message": error_message,
     }
 
@@ -209,6 +217,83 @@ def _invoice_from_post_for_template(post_data) -> SimpleNamespace:
         terms_and_conditions=(post_data.get("terms_and_conditions") or "").strip(),
         use_esign=post_data.get("use_esign") == "esign",
     )
+
+
+def _document_lines_json(invoice) -> str:
+    """Serialize saved line items for the invoice / quotation edit form."""
+    return json.dumps(
+        [
+            {
+                "id": int(str(item.id).replace("-", "")[:12], 16),
+                "product_id": str(item.product_id) if item.product_id else "",
+                "name": item.product_name,
+                "hsn_code": item.hsn_code,
+                "quantity": float(item.quantity),
+                "unit": item.unit,
+                "unit_price": float(item.unit_price),
+                "discount_percent": float(item.discount_percent),
+                "gst_rate": float(item.gst_rate),
+                "cess_rate": float(item.cess_rate),
+                "taxable_amount": float(item.taxable_amount),
+                "tax_amount": float(item.total_tax),
+                "line_total": float(item.line_total),
+            }
+            for item in invoice.line_items.all()
+        ]
+    )
+
+
+def _apply_form_to_document(invoice, company, customer, data: dict, lines: list[dict], user):
+    """Apply posted form data and line items to an existing invoice / quotation."""
+    for field in [
+        "invoice_date",
+        "due_date",
+        "place_of_supply",
+        "place_of_supply_code",
+        "reverse_charge",
+        "transport_mode",
+        "vehicle_number",
+        "station",
+        "eway_bill_number",
+        "gr_rr_number",
+        "order_by",
+        "bags",
+        "freight_charges",
+        "freight_gst_rate",
+        "payment_mode",
+        "ack_number",
+        "po_number",
+        "po_date",
+        "notes",
+        "terms_and_conditions",
+        "use_esign",
+    ]:
+        setattr(invoice, field, data.get(field))
+
+    invoice.customer = customer
+    if customer:
+        InvoiceService._snapshot_customer(invoice, customer)
+        invoice.is_interstate = bool(
+            invoice.place_of_supply_code
+            and customer.billing_state_code
+            and invoice.place_of_supply_code != customer.billing_state_code
+        )
+    else:
+        InvoiceService._snapshot_manual_customer(invoice, data)
+        invoice.is_interstate = False
+
+    InvoiceService._snapshot_shipping(invoice, customer, data)
+    InvoiceService._snapshot_bank(invoice, company)
+    invoice.updated_by = user
+    invoice.save()
+
+    invoice.line_items.all().delete()
+    line_items = []
+    for idx, item_data in enumerate(lines, start=1):
+        line_item, _ = InvoiceService._build_line_item(invoice, company, item_data, idx)
+        line_items.append(line_item)
+    InvoiceLineItem.objects.bulk_create(line_items)
+    return InvoiceService.recalculate_invoice(invoice)
 
 
 @method_decorator(login_required, name="dispatch")
@@ -404,28 +489,9 @@ class InvoiceUpdateView(OnboardingCheckMixin, View):
             messages.error(request, "Only draft invoices can be edited")
             return redirect("invoices_ui:invoice-detail", pk=invoice.pk)
 
-        existing_lines_json = json.dumps(
-            [
-                {
-                    "id": int(str(item.id).replace("-", "")[:12], 16),
-                    "product_id": str(item.product_id) if item.product_id else "",
-                    "name": item.product_name,
-                    "description": item.description,
-                    "hsn_code": item.hsn_code,
-                    "quantity": float(item.quantity),
-                    "unit": item.unit,
-                    "unit_price": float(item.unit_price),
-                    "discount_percent": float(item.discount_percent),
-                    "gst_rate": float(item.gst_rate),
-                    "cess_rate": float(item.cess_rate),
-                    "taxable_amount": float(item.taxable_amount),
-                    "tax_amount": float(item.total_tax),
-                    "line_total": float(item.line_total),
-                }
-                for item in invoice.line_items.all()
-            ]
+        context = _invoice_form_context(
+            company, invoice=invoice, is_edit=True, existing_lines_json=_document_lines_json(invoice)
         )
-        context = _invoice_form_context(company, invoice=invoice, is_edit=True, existing_lines_json=existing_lines_json)
         return render(request, self.template_name, context)
 
     def post(self, request: HttpRequest, pk) -> HttpResponse:
@@ -457,55 +523,7 @@ class InvoiceUpdateView(OnboardingCheckMixin, View):
 
         try:
             with transaction.atomic():
-                for field in [
-                    "invoice_date",
-                    "due_date",
-                    "place_of_supply",
-                    "place_of_supply_code",
-                    "reverse_charge",
-                    "transport_mode",
-                    "vehicle_number",
-                    "station",
-                    "eway_bill_number",
-                    "gr_rr_number",
-                    "order_by",
-                    "bags",
-                    "freight_charges",
-                    "freight_gst_rate",
-                    "payment_mode",
-                    "ack_number",
-                    "po_number",
-                    "po_date",
-                    "notes",
-                    "terms_and_conditions",
-                    "use_esign",
-                ]:
-                    setattr(invoice, field, data.get(field))
-
-                invoice.customer = customer
-                if customer:
-                    InvoiceService._snapshot_customer(invoice, customer)
-                    invoice.is_interstate = bool(
-                        invoice.place_of_supply_code
-                        and customer.billing_state_code
-                        and invoice.place_of_supply_code != customer.billing_state_code
-                    )
-                else:
-                    InvoiceService._snapshot_manual_customer(invoice, data)
-                    invoice.is_interstate = False
-
-                InvoiceService._snapshot_shipping(invoice, customer, data)
-                InvoiceService._snapshot_bank(invoice, company)
-                invoice.updated_by = request.user
-                invoice.save()
-
-                invoice.line_items.all().delete()
-                line_items = []
-                for idx, item_data in enumerate(lines, start=1):
-                    line_item, _ = InvoiceService._build_line_item(invoice, company, item_data, idx)
-                    line_items.append(line_item)
-                InvoiceLineItem.objects.bulk_create(line_items)
-                invoice = InvoiceService.recalculate_invoice(invoice)
+                invoice = _apply_form_to_document(invoice, company, customer, data, lines, request.user)
 
                 if action == "issue":
                     invoice = InvoiceService.issue_invoice(invoice, request.user)
@@ -658,7 +676,6 @@ class InvoiceDuplicateView(View):
                         sr_no=idx,
                         product_name=item.product_name,
                         hsn_code=item.hsn_code,
-                        description=item.description,
                         quantity=item.quantity,
                         unit=item.unit,
                         unit_price=item.unit_price,

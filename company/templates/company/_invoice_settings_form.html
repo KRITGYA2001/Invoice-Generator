@@ -1,7 +1,7 @@
 <form method="POST" action="{% url 'company_ui:invoice-settings' %}" hx-post="{% url 'company_ui:invoice-settings' %}" hx-target="this" hx-swap="outerHTML">
   {% csrf_token %}
 
-  <div class="settings-grid" x-data="{ prefix: '{{ inv_settings.invoice_prefix }}', fy: '{{ inv_settings.financial_year }}', counter: {{ inv_settings.invoice_counter }} }">
+  <div class="settings-grid" x-data="{ prefix: '{{ inv_settings.invoice_prefix }}', fy: '{{ inv_settings.financial_year }}', counter: {{ inv_settings.invoice_counter }}, qprefix: '{{ inv_settings.quotation_prefix }}', qcounter: {{ inv_settings.quotation_counter }} }">
     <section class="card section-gap">
       <div class="card-header"><h3 class="card-title">Invoice Numbering</h3></div>
       <div class="form-group mb-16">
@@ -23,6 +23,25 @@
         <label class="form-label">Preview</label>
         <div class="preview-box font-mono">
           <span x-text="prefix || 'INV'"></span>/<span x-text="fy || '25-26'"></span>/<span x-text="String(counter).padStart(4,'0')"></span>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <div class="card-header"><h3 class="card-title">Quotation Numbering</h3></div>
+      <div class="form-group mb-16">
+        <label class="form-label">Quotation Prefix</label>
+        <input name="quotation_prefix" x-model="qprefix" class="form-control" value="{{ inv_settings.quotation_prefix }}">
+        <span class="form-hint">Must be different from the invoice prefix e.g. QTN</span>
+      </div>
+      <div class="form-group mb-16">
+        <label class="form-label">Quotation Counter</label>
+        <input name="quotation_counter" x-model.number="qcounter" class="form-control" type="number" min="1" value="{{ inv_settings.quotation_counter }}">
+        <span class="form-hint">Next quotation will use this number. Numbers already in use are skipped automatically.</span>
+      </div>
+      <div class="inv-number-preview">
+        <label class="form-label">Preview</label>
+        <div class="preview-box font-mono">
+          <span x-text="qprefix || 'QTN'"></span>/<span x-text="fy || '25-26'"></span>/<span x-text="String(qcounter).padStart(4,'0')"></span>
         </div>
       </div>
     </section>

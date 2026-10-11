@@ -21,7 +21,6 @@ class InvoiceLineItemReadSerializer(serializers.ModelSerializer):
             "sr_no",
             "product_name",
             "hsn_code",
-            "description",
             "quantity",
             "unit",
             "unit_price",
@@ -49,7 +48,6 @@ class InvoiceLineItemWriteSerializer(serializers.Serializer):
     product = serializers.UUIDField(required=False, allow_null=True)
     product_name = serializers.CharField(required=False, allow_blank=True)
     hsn_code = serializers.CharField(required=False, allow_blank=True)
-    description = serializers.CharField(required=False, allow_blank=True)
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3)
     unit = serializers.CharField()
     unit_price = serializers.DecimalField(max_digits=12, decimal_places=2)

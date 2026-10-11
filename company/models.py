@@ -89,6 +89,8 @@ class InvoiceSettings(models.Model):
     invoice_prefix = models.CharField(max_length=20, default="INV")
     financial_year = models.CharField(max_length=10, default="25-26")
     invoice_counter = models.PositiveIntegerField(default=1)
+    quotation_prefix = models.CharField(max_length=20, default="QTN")
+    quotation_counter = models.PositiveIntegerField(default=1)
     counter_reset_yearly = models.BooleanField(default=True)
     default_due_days = models.PositiveIntegerField(default=30)
     default_transport = models.CharField(max_length=100, default="BY Hand")
