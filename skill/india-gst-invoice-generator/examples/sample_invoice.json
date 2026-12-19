@@ -1,0 +1,33 @@
+{
+  "document_type": "tax_invoice",
+  "copies": 2,
+  "invoice_date": "2026-12-19",
+  "due_date": "2027-01-03",
+  "numbering": {"prefix": "INV", "counter": 42},
+  "supplier": {
+    "name": "Sample Electricals Pvt Ltd",
+    "address": "12, Example Market, Karol Bagh\nNew Delhi - 110005",
+    "state": "Delhi",
+    "gstin": "07AAPFU0939F1ZX",
+    "phone": "+91 98100 00000",
+    "email": "billing@example.com",
+    "signatory": "Authorised Signatory"
+  },
+  "buyer": {
+    "name": "Demo Retail LLP",
+    "address": "Unit 4, Sample Estate, Andheri East\nMumbai - 400069",
+    "gstin": "27AACCT1234Q1Z2"
+  },
+  "reverse_charge": false,
+  "po_number": "PO-7781",
+  "items": [
+    {"description": "LED Panel Light 18W", "hsn": "9405", "quantity": 40, "unit": "Nos", "unit_price": 450, "gst_rate": 18},
+    {"description": "Copper Wire 1.5 sq mm (90 m coil)", "hsn": "8544", "quantity": 10, "unit": "Coil", "unit_price": 1850, "gst_rate": 18, "discount_percent": 5},
+    {"description": "Installation service", "hsn": "998719", "quantity": 1, "unit": "Job", "unit_price": 2500, "gst_rate": 18}
+  ],
+  "freight": {"amount": 600, "gst_rate": 18},
+  "transport": {"mode": "Road", "vehicle": "DL01AB1234"},
+  "bank": {"account_name": "Sample Electricals Pvt Ltd", "bank_name": "Example Bank", "account_number": "000000000000", "ifsc": "EXMP0000001", "upi_id": "sample@upi"},
+  "notes": "Thank you for your business.",
+  "terms": ["Goods once sold will not be taken back.", "Interest at 18% p.a. on payments after the due date.", "Subject to Delhi jurisdiction."]
+}
